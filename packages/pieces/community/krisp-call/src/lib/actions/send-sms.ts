@@ -21,9 +21,17 @@ export const sendSms = createAction({
       required: true,
       refreshers: ['auth'],
       refreshOnSearch: false,
+      auth: krispcallAuth,
       options: async ({ auth }) => {
+        if (!auth) {
+          return {
+            disabled: true,
+            options: [],
+            placeholder: 'Please connect your account first',
+          };
+        }
         try {
-          const authVaue = auth as PiecePropValueSchema<typeof krispcallAuth>;
+          const authVaue = auth.props;
           const res = await httpClient.sendRequest<Item[]>({
             method: HttpMethod.GET,
             url: 'https://app.krispcall.com/api/v3/platform/activepiece/get-numbers',
@@ -49,7 +57,7 @@ export const sendSms = createAction({
         }
       },
     }),
-    to_number: Property.Number({
+    to_number: Property.ShortText({
       displayName: 'To Number',
       description: 'Enter the number to which you want to send sms.',
       required: true,
@@ -61,12 +69,11 @@ export const sendSms = createAction({
     }),
   },
   async run({ auth, propsValue }) {
-    console.log(auth.apiKey);
     const res = await httpClient.sendRequest<string[]>({
       method: HttpMethod.POST,
       url: 'https://app.krispcall.com/api/v3/platform/activepiece/send-sms',
       headers: {
-        'X-API-KEY': auth.apiKey,
+        'X-API-KEY': auth.props.apiKey,
       },
 
       body: {

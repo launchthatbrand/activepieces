@@ -75,7 +75,7 @@ export const gitRepoService = (_log: FastifyBaseLogger) => ({
         const repos = await repo().findBy({ projectId })
         return paginationHelper.createPage<GitRepo>(repos, null)
     },
-    async onDeleted({ type, idOrExternalId, userId, projectId, platformId, log }: { type: GitPushOperationType, idOrExternalId: string, userId: string, projectId: string, platformId: string, log: FastifyBaseLogger }): Promise<void> {
+    async onDeleted({ type, externalId, userId, projectId, platformId, log }: { type: GitPushOperationType, externalId: string, userId: string, projectId: string, platformId: string, log: FastifyBaseLogger }): Promise<void> {
         const edition = system.getEdition()
         if (![ApEdition.CLOUD, ApEdition.ENTERPRISE].includes(edition)) {
             return
@@ -92,8 +92,8 @@ export const gitRepoService = (_log: FastifyBaseLogger) => ({
                     userId,
                     request: {
                         type: GitPushOperationType.DELETE_FLOW,
-                        commitMessage: `chore: deleted flow ${idOrExternalId}`,
-                        externalFlowIds: [idOrExternalId],
+                        commitMessage: `chore: deleted flow ${externalId}`,
+                        externalFlowIds: [externalId],
                     },
                     log,
                 })
@@ -106,22 +106,8 @@ export const gitRepoService = (_log: FastifyBaseLogger) => ({
                     userId,
                     request: {
                         type: GitPushOperationType.DELETE_TABLE,
-                        commitMessage: `chore: deleted table ${idOrExternalId}`,
-                        externalTableIds: [idOrExternalId],
-                    },
-                    log,
-                })
-                break
-            }
-            case GitPushOperationType.DELETE_AGENT: {
-                await gitRepoService(log).push({
-                    id: gitRepo.id,
-                    platformId,
-                    userId,
-                    request: {
-                        type: GitPushOperationType.DELETE_AGENT,
-                        commitMessage: `chore: deleted agent ${idOrExternalId}`,
-                        externalAgentIds: [idOrExternalId],
+                        commitMessage: `chore: deleted table ${externalId}`,
+                        externalTableIds: [externalId],
                     },
                     log,
                 })
@@ -141,7 +127,7 @@ export const gitRepoService = (_log: FastifyBaseLogger) => ({
         switch (request.type) {
             case GitPushOperationType.PUSH_EVERYTHING: {
                 const gitRepo = await gitRepoService(log).getOrThrow({ id })
-                const projectState = await projectStateService(log).getCurrentState(gitRepo.projectId, log)
+                const projectState = await projectStateService(log).getProjectState(gitRepo.projectId, log)
                 const operations: PushGitRepoRequest[] = []
                 if (!isNil(projectState.flows)) {
                     operations.push({
@@ -155,13 +141,6 @@ export const gitRepoService = (_log: FastifyBaseLogger) => ({
                         type: GitPushOperationType.PUSH_TABLE,
                         commitMessage: request.commitMessage ?? `chore: push all tables ${projectState.tables.map((table) => table.name).join(', ')}`,
                         externalTableIds: projectState.tables.map((table) => table.externalId),
-                    })
-                }
-                if (!isNil(projectState.agents)) {
-                    operations.push({
-                        type: GitPushOperationType.PUSH_AGENT,
-                        commitMessage: request.commitMessage ?? `chore: push all agents ${projectState.agents.map((agent) => agent.displayName).join(', ')}`,
-                        externalAgentIds: projectState.agents.map((agent) => agent.externalId),
                     })
                 }
                 for (const operation of operations) {
@@ -203,22 +182,6 @@ export const gitRepoService = (_log: FastifyBaseLogger) => ({
             }
             case GitPushOperationType.DELETE_TABLE: {
                 await gitSyncHandler(log).tables.delete({
-                    id,
-                    userId,
-                    request,
-                })
-                break
-            }
-            case GitPushOperationType.PUSH_AGENT: {
-                await gitSyncHandler(log).agents.push({
-                    id,
-                    userId,
-                    request,
-                })
-                break
-            }
-            case GitPushOperationType.DELETE_AGENT: {
-                await gitSyncHandler(log).agents.delete({
                     id,
                     userId,
                     request,

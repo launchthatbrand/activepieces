@@ -1,10 +1,11 @@
-import { ActionErrorHandlingOptions, BranchCondition, BranchExecutionType, CodeAction, FlowAction, FlowActionType, FlowVersionState, LoopOnItemsAction, PieceAction, ProgressUpdateType, RouterExecutionType, RunEnvironment } from '@activepieces/shared'
+import { ActionErrorHandlingOptions, BranchCondition, BranchExecutionType, CodeAction, FlowAction, FlowActionType, FlowVersionState, LoopOnItemsAction, PieceAction, ProgressUpdateType, PropertyExecutionType, RouterExecutionType, RunEnvironment } from '@activepieces/shared'
 import { EngineConstants } from '../../src/lib/handler/context/engine-constants'
-import { createPropsResolver } from '../../src/lib/variables/props-resolver'
 
 export const generateMockEngineConstants = (params?: Partial<EngineConstants>): EngineConstants => {
     return new EngineConstants(
         {
+            platformId: params?.platformId ?? 'platformId',
+            timeoutInSeconds: params?.timeoutInSeconds ?? 10,
             flowId: params?.flowId ?? 'flowId',
             flowVersionId: params?.flowVersionId ?? 'flowVersionId',
             flowVersionState: params?.flowVersionState ?? FlowVersionState.DRAFT,
@@ -18,18 +19,14 @@ export const generateMockEngineConstants = (params?: Partial<EngineConstants>): 
             },
             engineToken: params?.engineToken ?? 'engineToken',
             projectId: params?.projectId ?? 'projectId',
-            propsResolver: params?.propsResolver ?? createPropsResolver({
-                projectId: 'projectId',
-                engineToken: 'engineToken',
-                apiUrl: 'http://127.0.0.1:3000',
-            }),
             triggerPieceName: params?.triggerPieceName ?? 'mcp-trigger-piece-name',
             progressUpdateType: params?.progressUpdateType ?? ProgressUpdateType.NONE,
             serverHandlerId: params?.serverHandlerId ?? null,
             httpRequestId: params?.httpRequestId ?? null,
             resumePayload: params?.resumePayload,
             runEnvironment: params?.runEnvironment ?? RunEnvironment.TESTING,
-            testSingleStepMode: params?.testSingleStepMode ?? false,
+            stepNameToTest: params?.stepNameToTest ?? undefined,
+            stepNames: params?.stepNames ?? [],
         })
 }
 
@@ -51,7 +48,6 @@ export function buildSimpleLoopAction({
         skip: skip ?? false,
         settings: {
             items: loopItems,
-            inputUiInfo: {},
         },
         firstLoopAction,
         valid: true,
@@ -79,7 +75,6 @@ export function buildRouterWithOneCondition({ children, conditions, executionTyp
                 }
             }),
             executionType,
-            inputUiInfo: {},
         },
         children,
         valid: true,
@@ -116,7 +111,10 @@ export function buildPieceAction({ name, input, skip, pieceName, actionName, nex
             pieceName,
             pieceVersion: '1.0.0', // Not required since it's running in development mode
             actionName,
-            inputUiInfo: {},
+            propertySettings: Object.fromEntries(Object.entries(input).map(([key]) => [key, {
+                type: PropertyExecutionType.MANUAL,
+                schema: undefined,
+            }])),
             errorHandlingOptions,
         },
         nextAction,

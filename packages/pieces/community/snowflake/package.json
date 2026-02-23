@@ -1,4 +1,7 @@
 {
   "name": "@activepieces/piece-snowflake",
-  "version": "0.0.12"
+  "version": "0.1.2",
+  "dependencies": {
+    "snowflake-sdk": "2.3.4"
+  }
 }

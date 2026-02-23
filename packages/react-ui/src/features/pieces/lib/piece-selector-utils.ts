@@ -3,10 +3,11 @@ import { useRef } from 'react';
 
 import {
   PieceSelectorItem,
+  PieceSelectorOperation,
   PieceSelectorPieceItem,
   PieceStepMetadataWithSuggestions,
 } from '@/lib/types';
-import { PiecePropertyMap, PropertyType } from '@activepieces/pieces-framework';
+import { piecePropertiesUtils } from '@activepieces/pieces-framework';
 import {
   FlowAction,
   FlowActionType,
@@ -18,12 +19,16 @@ import {
   deepMergeAndCast,
   BranchExecutionType,
   RouterExecutionType,
-  spreadIfDefined,
   isNil,
   flowStructureUtil,
   StepSettings,
   RouterActionSettingsWithValidation,
   FlowTriggerType,
+  PropertyExecutionType,
+  DEFAULT_SAMPLE_DATA_SETTINGS,
+  FlowVersion,
+  FlowOperationType,
+  isManualPieceTrigger,
 } from '@activepieces/shared';
 
 import { formUtils } from './form-utils';
@@ -81,13 +86,15 @@ const isStepInitiallyValid = (
         overrideDefaultSettings && 'input' in overrideDefaultSettings
           ? overrideDefaultSettings.input
           : undefined;
-      const inputValidity = checkPieceInputValidity(
-        overridingInput ?? getInitalStepInput(pieceSelectorItem),
+      const input = overridingInput ?? getInitalStepInput(pieceSelectorItem);
+      const schema = piecePropertiesUtils.buildSchema(
         pieceSelectorItem.actionOrTrigger.props,
+        pieceSelectorItem.pieceMetadata.auth,
       );
+      const isValid = Value.Errors(schema, input).First() === undefined;
       const needsAuth = pieceSelectorItem.actionOrTrigger.requireAuth;
       const hasAuth = !isNil(pieceSelectorItem.pieceMetadata.auth);
-      return inputValidity && (!needsAuth || !hasAuth);
+      return isValid && (!needsAuth || !hasAuth);
     }
     case FlowActionType.LOOP_ON_ITEMS: {
       if (
@@ -121,23 +128,24 @@ const getInitalStepInput = (pieceSelectorItem: PieceSelectorItem) => {
   if (!isPieceActionOrTrigger(pieceSelectorItem)) {
     return {};
   }
-  return formUtils.getDefaultValueForStep(
-    {
-      ...spreadIfDefined('auth', pieceSelectorItem.pieceMetadata.auth),
+  return formUtils.getDefaultValueForProperties({
+    props: {
       ...pieceSelectorItem.actionOrTrigger.props,
     },
-    {},
-  );
+    existingInput: {},
+  });
 };
 
 const getDefaultStepValues = ({
   stepName,
   pieceSelectorItem,
   overrideDefaultSettings,
+  customLogoUrl,
 }: {
   stepName: string;
   pieceSelectorItem: PieceSelectorItem;
   overrideDefaultSettings?: StepSettings;
+  customLogoUrl?: string;
 }): FlowAction | FlowTrigger => {
   const errorHandlingOptions: CodeAction['settings']['errorHandlingOptions'] = {
     continueOnFailure: {
@@ -161,9 +169,8 @@ const getDefaultStepValues = ({
       : pieceSelectorItem.displayName,
     skip: false,
     settings: {
-      inputUiInfo: {
-        customizedInputs: {},
-      },
+      customLogoUrl,
+      sampleData: DEFAULT_SAMPLE_DATA_SETTINGS,
     },
   };
 
@@ -178,9 +185,6 @@ const getDefaultStepValues = ({
               packageJson: '{}',
             },
             input,
-            inputUiInfo: {
-              customizedInputs: {},
-            },
             errorHandlingOptions,
           },
         },
@@ -192,9 +196,6 @@ const getDefaultStepValues = ({
           type: FlowActionType.LOOP_ON_ITEMS,
           settings: overrideDefaultSettings ?? {
             items: '',
-            inputUiInfo: {
-              customizedInputs: {},
-            },
           },
         },
         common,
@@ -225,9 +226,6 @@ const getDefaultStepValues = ({
                 branchName: 'Otherwise',
               },
             ],
-            inputUiInfo: {
-              customizedInputs: {},
-            },
           },
           children: [null, null],
         },
@@ -248,6 +246,15 @@ const getDefaultStepValues = ({
             pieceVersion: pieceSelectorItem.pieceMetadata.pieceVersion,
             input,
             errorHandlingOptions,
+            propertySettings: Object.fromEntries(
+              Object.entries(input).map(([key]) => [
+                key,
+                {
+                  type: PropertyExecutionType.MANUAL,
+                  schema: undefined,
+                },
+              ]),
+            ),
           },
         },
         common,
@@ -267,6 +274,14 @@ const getDefaultStepValues = ({
             triggerName: pieceSelectorItem.actionOrTrigger.name,
             pieceVersion: pieceSelectorItem.pieceMetadata.pieceVersion,
             input,
+            propertySettings: Object.fromEntries(
+              Object.entries(input).map(([key]) => [
+                key,
+                {
+                  type: PropertyExecutionType.MANUAL,
+                },
+              ]),
+            ),
           },
         },
         common,
@@ -275,22 +290,6 @@ const getDefaultStepValues = ({
     default:
       throw new Error('Unsupported type: ' + pieceSelectorItem.type);
   }
-};
-
-const checkPieceInputValidity = (
-  input: Record<string, unknown>,
-  props: PiecePropertyMap,
-) => {
-  return Object.entries(props).reduce((acc, [key, property]) => {
-    if (
-      property.required &&
-      property.type !== PropertyType.DYNAMIC &&
-      isNil(input[key])
-    ) {
-      return false;
-    }
-    return acc;
-  }, true);
 };
 
 // Adjusts piece list height to prevent overflow on short screens
@@ -358,10 +357,26 @@ const isChatTrigger = (pieceName: string, triggerName: string) => {
     triggerName === 'chat_submission'
   );
 };
+
+const getStepNameFromOperationType = (
+  operation: PieceSelectorOperation,
+  flowVersion: FlowVersion,
+) => {
+  switch (operation.type) {
+    case FlowOperationType.UPDATE_ACTION:
+      return operation.stepName;
+    case FlowOperationType.ADD_ACTION:
+      return flowStructureUtil.findUnusedName(flowVersion.trigger);
+    case FlowOperationType.UPDATE_TRIGGER:
+      return 'trigger';
+  }
+};
 export const pieceSelectorUtils = {
   getDefaultStepValues,
   useAdjustPieceListHeightToAvailableSpace,
   isMcpToolTrigger,
   isChatTrigger,
   removeHiddenActions,
+  getStepNameFromOperationType,
+  isManualTrigger: isManualPieceTrigger,
 };

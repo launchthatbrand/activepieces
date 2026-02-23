@@ -72,6 +72,12 @@ export const NEW_CONNECTION_QUERY_PARAMS = {
   randomId: 'randomId'
 };
 
+export const STEP_SETTINGS_QUERY_PARAMS = {
+  stepName: 'stepName',
+  flowVersionId: 'flowVersionId',
+  flowId: 'flowId',
+};
+
 export type ActivepiecesClientEvent =
   | ActivepiecesClientInit
   | ActivepiecesClientRouteChanged;
@@ -107,7 +113,7 @@ export interface ActivepiecesVendorInit {
     locale?: string;
     mode?: 'light' | 'dark';
     hideFlowsPageNavbar?: boolean;
-    hideProjectSettings?: boolean;
+    hidePageHeader?: boolean;
   };
 }
 
@@ -138,7 +144,7 @@ type EmbeddingParam = {
   dashboard?: {
     hideSidebar?: boolean;
     hideFlowsPageNavbar?: boolean;
-    hideSettings?: boolean;
+    hidePageHeader?: boolean;
   };
   hideExportAndImportFlow?: boolean;
   hideDuplicateFlow?: boolean;
@@ -156,7 +162,7 @@ type ConfigureParams = {
 
 type RequestMethod = Required<Parameters<typeof fetch>>[1]['method'];
 class ActivepiecesEmbedded {
-  readonly _sdkVersion = "0.7.0";
+  readonly _sdkVersion = "0.8.1";
   //used for  Automatically Sync URL feature i.e /org/1234
   _prefix = '/';
   _instanceUrl = '';
@@ -165,6 +171,8 @@ class ActivepiecesEmbedded {
   _resolveNewConnectionDialogClosed?: (result: ActivepiecesNewConnectionDialogClosed['data']) => void;
   _dashboardAndBuilderIframeWindow?: Window;
   _rejectNewConnectionDialogClosed?: (error: unknown) => void;
+  _resolveStepSettingsDialogClosed?: () => void;
+  _rejectStepSettingsDialogClosed?: (error: unknown) => void;
   _handleVendorNavigation?: (data: { route: string }) => void;
   _handleClientNavigation?: (data: { route: string }) => void;
   _parentOrigin = window.location.origin;
@@ -260,7 +268,7 @@ class ActivepiecesEmbedded {
                 homeButtonIcon: this._embeddingState?.builder?.homeButtonIcon ?? 'logo',
                 hideDuplicateFlow: this._embeddingState?.hideDuplicateFlow ?? false,
                 mode: this._embeddingState?.styling?.mode,
-                hideProjectSettings: this._embeddingState?.dashboard?.hideSettings ?? false,
+                hidePageHeader: this._embeddingState?.dashboard?.hidePageHeader ?? false,
               },
             };
             targetWindow.postMessage(apEvent, '*');
@@ -362,12 +370,7 @@ class ActivepiecesEmbedded {
   async connect({ pieceName, connectionName, newWindow }: { 
     pieceName: string, 
     connectionName?: string, 
-    newWindow?:{
-      height?: number,
-      width?: number,
-      top?: number,
-      left?: number,
-    }
+    newWindow?:newWindowFeatures
   }) {
     this._cleanConnectionIframe();
     return this._addGracePeriodBeforeMethod({
@@ -406,7 +409,7 @@ class ActivepiecesEmbedded {
     const event: ActivepiecesVendorRouteChanged = {
       type: ActivepiecesVendorEventName.VENDOR_ROUTE_CHANGED,
       data: {
-        vendorRoute: route,
+        vendorRoute: this._prependForwardSlashToRoute(route),
       },
     };
     this._dashboardAndBuilderIframeWindow.postMessage(event, '*');
@@ -502,7 +505,6 @@ class ActivepiecesEmbedded {
       this._removeEmbedding(target);
     }
   }
-
   private _removeTrailingSlashes(str: string) {
     return str.endsWith('/') ? str.slice(0, -1) : str;
   }

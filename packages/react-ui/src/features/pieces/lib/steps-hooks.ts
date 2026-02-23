@@ -1,11 +1,11 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
+import { authenticationSession } from '@/lib/authentication-session';
 import {
   FlowAction,
   FlowActionType,
   FlowTriggerType,
-  flowStructureUtil,
   LocalesEnum,
   SuggestionType,
   FlowTrigger,
@@ -24,7 +24,7 @@ import {
 } from './step-utils';
 
 export const stepsHooks = {
-  useStepMetadata: ({ step, enabled = true }: UseStepMetadata) => {
+  useStepMetadata: ({ step }: UseStepMetadata) => {
     const { i18n } = useTranslation();
     const query = useQuery<
       StepMetadataWithActionOrTriggerOrAgentDisplayName,
@@ -32,7 +32,6 @@ export const stepsHooks = {
     >({
       queryKey: getQueryKeyForStepMetadata(step, i18n.language as LocalesEnum),
       queryFn: () => stepUtils.getMetadata(step, i18n.language as LocalesEnum),
-      enabled,
     });
     return {
       stepMetadata: query.data,
@@ -61,6 +60,7 @@ export const stepsHooks = {
       queryKey: ['pieces-metadata', searchQuery, type],
       queryFn: async () => {
         const pieces = await piecesApi.list({
+          projectId: authenticationSession.getProjectId()!,
           searchQuery,
           suggestionType:
             type === 'action' ? SuggestionType.ACTION : SuggestionType.TRIGGER,
@@ -120,7 +120,6 @@ function passSearch(
 
 type UseStepMetadata = {
   step: FlowAction | FlowTrigger;
-  enabled?: boolean;
 };
 
 type UseMetadataProps = {
@@ -138,7 +137,18 @@ const getQueryKeyForStepMetadata = (
   const pieceName = isPieceStep ? step.settings.pieceName : undefined;
   const pieceVersion = isPieceStep ? step.settings.pieceVersion : undefined;
   const customLogoUrl =
-    'customLogoUrl' in step ? step.customLogoUrl : undefined;
-  const agentId = flowStructureUtil.getExternalAgentId(step);
-  return [pieceName, pieceVersion, customLogoUrl, agentId, locale, step.type];
+    'customLogoUrl' in step ? (step.customLogoUrl as string) : undefined;
+  const actionName =
+    step.type === FlowActionType.PIECE ? step.settings.actionName : undefined;
+  const triggerName =
+    step.type === FlowTriggerType.PIECE ? step.settings.triggerName : undefined;
+  return [
+    actionName,
+    triggerName,
+    pieceName,
+    pieceVersion,
+    customLogoUrl,
+    locale,
+    step.type,
+  ];
 };

@@ -13,7 +13,7 @@ export const addContact = createAction({
       description: 'Enter your name',
       required: false,
     }),
-    number: Property.Number({
+    number: Property.ShortText({
       displayName: 'Contact number',
       description: 'Enter contact number',
       required: true,
@@ -39,7 +39,7 @@ export const addContact = createAction({
       method: HttpMethod.POST,
       url: 'https://app.krispcall.com/api/v3/platform/activepiece/add-contact',
       headers: {
-        'X-API-KEY': auth.apiKey,
+        'X-API-KEY': auth.props.apiKey,
       },
       body: {
         name: propsValue.name,

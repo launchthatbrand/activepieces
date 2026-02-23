@@ -6,58 +6,54 @@ import {
     ErrorCode,
     ExportTableResponse,
     isNil,
-    PlatformUsageMetric,
+    PopulatedTable,
     SeekPage,
+    SharedTemplate,
     spreadIfDefined,
     Table,
+    TableDataState,
+    TableImportDataType,
+    TableTemplate,
     TableWebhook,
     TableWebhookEventType,
+    TemplateStatus,
+    TemplateType,
     UpdateTableRequest,
+    UserWithMetaInformation,
 } from '@activepieces/shared'
-import { ILike, In } from 'typeorm'
-import { agentsService } from '../../agents/agents-service'
+import { FastifyBaseLogger } from 'fastify'
+import { ArrayContains, ILike, In } from 'typeorm'
 import { repoFactory } from '../../core/db/repo-factory'
-import { APArrayContains } from '../../database/database-connection'
-import { PlatformPlanHelper } from '../../ee/platform/platform-plan/platform-plan-helper'
+import { projectStateService } from '../../ee/projects/project-release/project-state/project-state.service'
 import { buildPaginator } from '../../helper/pagination/build-paginator'
 import { paginationHelper } from '../../helper/pagination/pagination-utils'
-import { system } from '../../helper/system/system'
-import { projectService } from '../../project/project-service'
 import { fieldService } from '../field/field.service'
 import { RecordEntity } from '../record/record.entity'
 import { TableWebhookEntity } from './table-webhook.entity'
 import { TableEntity } from './table.entity'
 
 export const tableRepo = repoFactory(TableEntity)
-const recordRepo = repoFactory(RecordEntity)
+export const recordRepo = repoFactory(RecordEntity)
 const tableWebhookRepo = repoFactory(TableWebhookEntity)
+const tablePieceName = '@activepieces/piece-tables'
 
 export const tableService = {
     async create({
         projectId,
         request,
     }: CreateParams): Promise<Table> {
-        const platformId = await projectService.getPlatformId(projectId)
-        await PlatformPlanHelper.checkQuotaOrThrow({
-            platformId,
-            projectId,
-            metric: PlatformUsageMetric.TABLES,
-        })
-
         const table = await tableRepo().save({
             id: apId(),
             externalId: request.externalId ?? apId(),
             name: request.name,
             projectId,
         })
+        if (request.fields) {
+            await Promise.all(request.fields.map(async (field) => {
+                await fieldService.createFromState({ projectId, field, tableId: table.id })
+            }))
+        }
         return table
-    },
-    async getAllAgentIds({ projectId }: GetAllAgentIdsParams): Promise<string[]> {
-        const tables = await tableRepo().find({
-            where: { projectId },
-            select: ['agentId'],
-        })
-        return tables.map((table) => table.agentId)
     },
     async list({ projectId, cursor, limit, name, externalIds }: ListParams): Promise<SeekPage<Table>> {
         const decodedCursor = paginationHelper.decodeCursor(cursor ?? null)
@@ -89,7 +85,6 @@ export const tableService = {
         projectId,
         id,
     }: GetByIdParams): Promise<Table> {
-        await ensureAgentExists({ tableId: id, projectId })
         const table = await tableRepo().findOne({
             where: { projectId, id },
         })
@@ -102,13 +97,7 @@ export const tableService = {
                 },
             })
         }
-        return {
-            ...table,
-            agent: await agentsService(system.globalLogger()).getOneOrThrow({
-                id: table.agentId,
-                projectId,
-            }),
-        }
+        return table
     },
 
     async getOneByExternalIdOrThrow({
@@ -126,6 +115,70 @@ export const tableService = {
             })
         }
         return table
+    },
+
+    async getTemplate({
+        tableId,
+        userMetadata,
+        projectId,
+        log,
+    }: GetTemplateParams): Promise<SharedTemplate> {
+        const table = await this.getOneOrThrow({
+            id: tableId,
+            projectId,
+        })
+
+        const fields = await fieldService.getAll({ projectId, tableId })
+
+        const populatedTable: PopulatedTable = {
+            ...table,
+            fields,
+        }
+
+        const tableState = projectStateService(log).getTableState(populatedTable)
+
+        const records = await recordRepo().find({
+            where: { tableId: table.id, projectId },
+            relations: ['cells'],
+        })
+
+        const rows: TableDataState['rows'] = records.map((record) => {
+            const row: { fieldId: string, value: string }[] = []
+            for (const field of fields) {
+                const cell = record.cells.find((c) => c.fieldId === field.id)
+                row.push({
+                    fieldId: field.externalId,
+                    value: cell?.value?.toString() ?? '',
+                })
+            }
+            return row
+        })
+
+        const tableTemplate: TableTemplate = {
+            ...tableState,
+            data: {
+                type: TableImportDataType.CSV,
+                rows,
+            },
+        }
+
+        const template: SharedTemplate = {
+            name: table.name,
+            summary: '',
+            description: '',
+            pieces: [tablePieceName],
+            tables: [tableTemplate],
+            tags: [],
+            blogUrl: '',
+            metadata: {
+                externalId: table.externalId,
+            },
+            author: userMetadata ? `${userMetadata.firstName} ${userMetadata.lastName}` : '',
+            categories: [],
+            type: TemplateType.SHARED,
+            status: TemplateStatus.PUBLISHED,
+        }
+        return template
     },
 
     async delete({
@@ -201,7 +254,7 @@ export const tableService = {
         events,
     }: GetWebhooksParams): Promise<TableWebhook[]> {
         return tableWebhookRepo().find({
-            where: { projectId, tableId: id, ...APArrayContains('events', events) },
+            where: { projectId, tableId: id, events: ArrayContains(events) },
         })
     },
 
@@ -223,34 +276,6 @@ export const tableService = {
         })
     },
 
-}
-
-type GetAllAgentIdsParams = {
-    projectId: string
-}
-
-async function ensureAgentExists({ tableId, projectId }: EnsureAgentExistsParams): Promise<void> {
-    const table = await tableRepo().findOneBy({
-        id: tableId,
-        projectId,
-    })
-    if (isNil(table) || !isNil(table.agentId)) {
-        return
-    }
-    const platformId = await projectService.getPlatformId(projectId)
-    const agent = await agentsService(system.globalLogger()).create({
-        projectId,
-        displayName: `${table.name} Agent`,
-        systemPrompt: '',
-        description: '',
-        platformId,
-    })
-    await tableRepo().update({ id: tableId, projectId }, { agentId: agent.id })
-}
-
-type EnsureAgentExistsParams = {
-    tableId: string
-    projectId: string
 }
 
 type CreateParams = {
@@ -311,5 +336,12 @@ type UpdateParams = {
 }
 
 type CountParams = {
+    projectId: string
+}
+
+type GetTemplateParams = {
+    tableId: string
+    log: FastifyBaseLogger
+    userMetadata: UserWithMetaInformation | null
     projectId: string
 }

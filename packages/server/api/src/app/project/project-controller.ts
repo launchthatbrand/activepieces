@@ -1,29 +1,31 @@
-import { EndpointScope, PrincipalType, Project, UpdateProjectRequestInCommunity } from '@activepieces/shared'
+import { ProjectResourceType, securityAccess } from '@activepieces/server-shared'
+import { ApId, PrincipalType, Project, SeekPage, SERVICE_KEY_SECURITY_OPENAPI, UpdateProjectRequestInCommunity } from '@activepieces/shared'
 import { FastifyPluginAsyncTypebox, Type } from '@fastify/type-provider-typebox'
 import { StatusCodes } from 'http-status-codes'
 import { paginationHelper } from '../helper/pagination/pagination-utils'
 import { projectService } from './project-service'
 
-export const userProjectController: FastifyPluginAsyncTypebox = async (fastify) => {
-    fastify.get('/:id', async (request) => {
-        return projectService.getOneOrThrow(request.principal.projectId)
-    })
-
-    fastify.get('/', async (request) => {
-        return paginationHelper.createPage([await projectService.getUserProjectOrThrow(request.principal.id)], null)
-    })
-}
-
 export const projectController: FastifyPluginAsyncTypebox = async (fastify) => {
     fastify.post('/:id', UpdateProjectRequest, async (request) => {
-        return projectService.update(request.params.id, request.body)
+        const project = await projectService.getOneOrThrow(request.params.id)
+        return projectService.update(request.params.id, {
+            type: project.type,
+            ...request.body,
+        })
+    })
+
+    fastify.get('/:id', GetProjectRequest, async (request) => {
+        return projectService.getOneOrThrow(request.projectId)
+    })
+
+    fastify.get('/', ListProjectsRequest, async (request) => {
+        return paginationHelper.createPage([await projectService.getUserProjectOrThrow(request.principal.id)], null)
     })
 }
 
 const UpdateProjectRequest = {
     config: {
-        allowedPrincipals: [PrincipalType.USER, PrincipalType.SERVICE],
-        scope: EndpointScope.PLATFORM,
+        security: securityAccess.publicPlatform([PrincipalType.USER, PrincipalType.SERVICE]),
     },
     schema: {
         tags: ['projects'],
@@ -36,3 +38,35 @@ const UpdateProjectRequest = {
         body: UpdateProjectRequestInCommunity,
     },
 }
+
+
+const GetProjectRequest = {
+    config: {
+        security: securityAccess.project([PrincipalType.USER], undefined, {
+            type: ProjectResourceType.PARAM,
+            paramKey: 'id',
+        }),
+    },
+    schema: {
+        tags: ['projects'],
+        params: Type.Object({
+            id: ApId,
+        }),
+        response: {
+            [StatusCodes.OK]: Project,
+        },
+    },
+}   
+
+const ListProjectsRequest = {
+    config: {
+        security: securityAccess.publicPlatform([PrincipalType.USER]),
+    },
+    schema: {
+        tags: ['projects'],
+        response: {
+            [StatusCodes.OK]: SeekPage(Project),
+        },
+        security: [SERVICE_KEY_SECURITY_OPENAPI],
+    },
+}   
